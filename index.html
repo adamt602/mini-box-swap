@@ -66,8 +66,9 @@ nav a.cta{background:var(--red);color:#fff;padding:8px 16px;border-radius:999px;
 .mini .handle{position:absolute;top:8%;left:50%;width:42%;height:30%;transform:translateX(-50%);border:6px solid var(--c2,rgba(0,0,0,.25));border-bottom:none;border-radius:40px 40px 0 0}
 
 .mini.photo{display:block;background:var(--red);border-radius:14px;overflow:hidden}
-.mini.photo img,.mini.photo canvas{width:100%;height:100%;object-fit:cover;border-radius:14px;border:3px solid rgba(0,0,0,.12);display:block}
-.toy.have .mini.photo img,.toy.have .mini.photo canvas{filter:saturate(.4)}
+.mini.photo img,.mini.photo canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.mini.photo img{visibility:hidden}
+.mini.photo{border:3px solid rgba(0,0,0,.12)}
 
 /* ---------- sections ---------- */
 section{padding:72px 0}
@@ -100,7 +101,7 @@ section{padding:72px 0}
 .pill.need{background:#ffe1e3;color:var(--red-dark)}
 .pill.have{background:#d8f3ee;color:#1d7268}
 .pill.extra{background:#fff0c7;color:#8a5a00}
-.toy.have{opacity:.6}
+.toy.have h3{color:var(--muted)}
 .toy.have .box{filter:saturate(.4)}
 
 /* trade form */
@@ -188,6 +189,8 @@ footer strong{color:#fff}
       <div class="sec-head">
         <h2>The collection checklist</h2>
         <p>All 15 mini box toys from the 2026 Pokémon Happy Meal.</p>
+        <p id="duplicatesText"></p>
+        <p id="neededText"></p>
       </div>
       <div class="progress">
         <strong id="progressText">0 of 15 collected</strong>
@@ -287,23 +290,23 @@ const CONFIG = {
    "need"  = still looking for it
    "have"  = got it, no spares
    "extra" = got it AND have duplicates to trade
-   Updated December 9, 2026. Change these as the collection grows. */
+   Updated December 10, 2026. Change these as the collection grows. */
 const TOYS = [
-  { name:"Pikachu",    color:"#f7d02c", status:"need", img:"./assets/toys/pikachu.webp" },
+  { name:"Pikachu",    color:"#f7d02c", status:"have", img:"./assets/toys/pikachu.webp" },
   { name:"Bulbasaur",  color:"#78c8b4", status:"extra", img:"./assets/toys/bulbasaur.webp" },
-  { name:"Charmander", color:"#f08030", status:"have", img:"./assets/toys/charmander.webp" },
-  { name:"Squirtle",   color:"#5ab4e5", status:"extra", img:"./assets/toys/squirtle.webp" },
-  { name:"Weedle",     color:"#c8a26b", status:"need", img:"./assets/toys/weedle.webp" },
+  { name:"Charmander", color:"#f08030", status:"extra", img:"./assets/toys/charmander.webp" },
+  { name:"Squirtle",   color:"#5ab4e5", status:"have", img:"./assets/toys/squirtle.webp" },
+  { name:"Weedle",     color:"#c8a26b", status:"have", img:"./assets/toys/weedle.webp" },
   { name:"Eevee",      color:"#b07a45", status:"extra", img:"./assets/toys/eevee.webp" },
   { name:"Umbreon",    color:"#33363d", status:"need", img:"./assets/toys/umbreon.webp" },
   { name:"Torchic",    color:"#f27b2a", status:"need", img:"./assets/toys/torchic.webp" },
-  { name:"Piplup",     color:"#2f6fbf", status:"need", img:"./assets/toys/piplup.webp" },
+  { name:"Piplup",     color:"#2f6fbf", status:"have", img:"./assets/toys/piplup.webp" },
   { name:"Munchlax",   color:"#3e7891", status:"need", img:"./assets/toys/munchlax.webp" },
   { name:"Minccino",   color:"#9a9a9a", status:"have", img:"./assets/toys/minccino.webp" },
   { name:"Espurr",     color:"#a59bc4", status:"need", img:"./assets/toys/espurr.webp" },
   { name:"Rowlet",     color:"#e3b48a", status:"have", img:"./assets/toys/rowlet.webp" },
   { name:"Sobble",     color:"#6bb8e3", status:"need", img:"./assets/toys/sobble.webp" },
-  { name:"Sprigatito", color:"#8cc78a", status:"have", img:"./assets/toys/sprigatito.webp" },
+  { name:"Sprigatito", color:"#8cc78a", status:"extra", img:"./assets/toys/sprigatito.webp" },
 ];
 /* ========================================================= */
 
@@ -333,11 +336,15 @@ const redTileCache = new Map();
 function redTile(image) {
   const key = image.currentSrc || image.src;
   if (!redTileCache.has(key)) redTileCache.set(key, (async () => {
-    await image.decode();
+    // Use an eager source independent of the visible lazy image. Decoding a
+    // lazy image before it loads can fail on mobile and poison a shared cache.
+    const source = new Image();
+    source.src = key;
+    await source.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+    canvas.width = source.naturalWidth; canvas.height = source.naturalHeight;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(image, 0, 0);
+    ctx.drawImage(source, 0, 0);
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const { data } = pixels, width = canvas.width, height = canvas.height;
     const queue = new Uint32Array(width * height);
@@ -359,7 +366,10 @@ function redTile(image) {
     }
     ctx.putImageData(pixels, 0, 0);
     return canvas;
-  })());
+  })().catch(error => {
+    redTileCache.delete(key); // Allow a later render to retry transient failures.
+    throw error;
+  }));
   return redTileCache.get(key);
 }
 function restoreRedTiles() {
@@ -372,7 +382,11 @@ function restoreRedTiles() {
       canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", image.alt);
       canvas.getContext("2d").drawImage(source, 0, 0);
       image.replaceWith(canvas);
-    }).catch(() => { /* Keep the original photo if the browser cannot draw it. */ });
+    }).catch(() => {
+      // Keep the photo accessible if canvas or image decoding is unavailable.
+      image.style.visibility = "visible";
+      delete image.dataset.redTile;
+    });
   });
 }
 
@@ -395,6 +409,11 @@ document.querySelectorAll(".filter").forEach(b => b.addEventListener("click", ()
   b.classList.add("on");
   renderGrid(b.dataset.f);
 }));
+
+const listNames = status => new Intl.ListFormat("en", { style: "long", type: "conjunction" })
+  .format(TOYS.filter(t => t.status === status).map(t => t.name));
+$("#duplicatesText").textContent = `We have duplicates of ${listNames("extra")}.`;
+$("#neededText").textContent = `Need ${listNames("need")}.`;
 
 const owned = TOYS.filter(t => t.status !== "need").length;
 $("#progressText").textContent = `${owned} of ${TOYS.length} collected`;
