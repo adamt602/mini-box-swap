@@ -11,3 +11,6 @@ form `action` and `CONFIG.FORMSPREE_ENDPOINT`.
 
 Form submissions can be viewed in your Formspree dashboard. Email delivery depends on that form's
 notification settings. Browser checks use intercepted requests and do not send sample offers.
+
+Toy photos are stored locally in `assets/toys/` and shared by the hero and checklist.
+Source links and attribution are recorded in `assets/toys/SOURCES.md`.
